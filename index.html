@@ -15,20 +15,21 @@
   .leaflet-container { font-family:inherit; }
 
   /* ---------- labels on the map ---------- */
-  .lbl-icon { width:0 !important; height:0 !important; background:none; border:none; }
-  .lbl { position:absolute; left:0; top:0; transform:translate(-50%, calc(-100% - 9px));
-         display:block; white-space:nowrap; padding:2px 9px; font-size:var(--fs, 13px); line-height:1.6; font-weight:700;
+  .leaflet-labels-pane { pointer-events:none; }
+  .lbl { position:absolute; left:0; top:0; pointer-events:auto;
+         display:block; white-space:nowrap; padding:1px 8px; font-size:var(--fs, 13px); line-height:1.6; font-weight:700;
          color:var(--ink); text-decoration:none; background:var(--c, #F0C24B); border:1px solid rgba(60,40,0,.65);
          border-radius:6px; box-shadow:0 1px 4px rgba(40,25,0,.35); cursor:pointer; }
-  .lbl::after { content:""; position:absolute; left:50%; bottom:-6px; margin-left:-5px; border:5px solid transparent;
+  .lbl.tail::after { content:""; position:absolute; left:50%; bottom:-6px; margin-left:-5px; border:5px solid transparent;
                 border-top-color:rgba(60,40,0,.7); border-bottom:0; }
+  .lbl:focus-visible { outline:3px solid #1a73e8; }
   .leaflet-container a.lbl { color:var(--ink); }
   .leaflet-container a.lbl.namaa { color:#fff; }
   .leaflet-container a.gmaps { color:#fff; }
   .lbl:hover { filter:brightness(1.07); outline:2px solid #fff; }
   .lbl.namaa { background:#1E7E38; color:#fff; border-color:#0C4A1E; }
-  .lbl.hidden-overlap { visibility:hidden; }
   body.mode-dots .lbl:not(.namaa) { display:none; }
+  body.zooming .leaflet-labels-pane, body.zooming .leader { visibility:hidden; }
   .pin-icon { background:none; border:none; }
 
   /* ---------- side panel ---------- */
@@ -136,8 +137,11 @@
   const whoOf = n => (state.assign[n] && state.people.some(p => p.id === state.assign[n])) ? state.assign[n] : NONE;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+  if (window.innerWidth <= 700) document.getElementById('panel').classList.add('collapsed');   // phones: map first
+
   // ---------- map ----------
   const map = L.map('map', { zoomControl: false, zoomSnap: 0.25, wheelPxPerZoomLevel: 90 });
+  window.bankMap = map;   // handy for debugging from the browser console
   L.control.zoom({ position: 'topright', zoomInTitle: 'تكبير', zoomOutTitle: 'تصغير' }).addTo(map);
   L.control.scale({ position: 'bottomright', imperial: false }).addTo(map);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -153,19 +157,28 @@
     icon: L.divIcon({ className: 'pin-icon', html: pinSvg, iconSize: [34, 46], iconAnchor: [17, 45] }),
     title: DATA.namaa.name, zIndexOffset: 1000
   }).addTo(map).on('click', () => window.open(DATA.namaa.url, '_blank', 'noopener'));
-  const namaaLabel = L.marker([DATA.namaa.lat, DATA.namaa.lng], {
-    icon: L.divIcon({ className: 'lbl-icon', iconSize: [0, 0], html: `<a class="lbl namaa" style="transform:translate(-50%, calc(-100% - 50px))" href="${esc(DATA.namaa.url)}" target="_blank" rel="noopener">${esc(DATA.namaa.name)}</a>` }),
-    interactive: true, zIndexOffset: 2000, keyboard: false
-  }).addTo(map);
+  // ---------- labels: every point always shows its name ----------
+  // Labels live in their own pane (layer pixel coordinates). After every zoom / pan / resize each label
+  // looks for the nearest free spot around its point; if it cannot sit right above the point, a thin
+  // leader line joins it to the point. Nothing is ever hidden.
+  const labelPane = map.createPane('labels');
+  labelPane.style.zIndex = 650;
+  const leaders = L.layerGroup().addTo(map);
+  function mkLabel(cls, url, text, n) {
+    const a = document.createElement('a');
+    a.className = cls; a.href = url; a.target = '_blank'; a.rel = 'noopener';
+    a.title = 'افتح في خرائط Google'; a.textContent = text;
+    if (n != null) a.dataset.n = n;
+    L.DomEvent.disableClickPropagation(a); L.DomEvent.disableScrollPropagation(a);
+    labelPane.appendChild(a); return a;
+  }
+  const namaaEl = mkLabel('lbl namaa', DATA.namaa.url, DATA.namaa.name, null);
 
-  const dots = {}, labels = {};
+  const dots = {}, labelEls = {};
   DATA.banks.forEach(b => {
     dots[b.n] = L.circleMarker([b.lat, b.lng], { radius: 6, color: '#FFF8E6', weight: 2, fillColor: '#6E1A10', fillOpacity: 1 })
       .addTo(map).bindPopup(() => popupHtml(b), { maxWidth: 300 });
-    labels[b.n] = L.marker([b.lat, b.lng], {
-      icon: L.divIcon({ className: 'lbl-icon', iconSize: [0, 0], html: `<a class="lbl" data-n="${b.n}" href="${esc(b.url)}" target="_blank" rel="noopener" title="افتح في خرائط Google">${esc(b.name)}</a>` }),
-      keyboard: false
-    }).addTo(map);
+    labelEls[b.n] = mkLabel('lbl', b.url, b.name, b.n);
   });
 
   function popupHtml(b) {
@@ -175,30 +188,84 @@
       <a class="gmaps" href="${esc(b.url)}" target="_blank" rel="noopener">افتح في خرائط Google ↗</a></div>`;
   }
 
-  // ---------- label collision: hide labels that would cover another ----------
-  function declutter() {
-    const els = Object.entries(labels).map(([n, m]) => m.getElement() && m.getElement().querySelector('.lbl')).filter(Boolean);
-    els.forEach(el => el.classList.remove('hidden-overlap'));
-    if (document.body.classList.contains('mode-dots')) return;
-    const nm = namaaLabel.getElement().querySelector('.lbl').getBoundingClientRect();
-    const placed = [nm];
-    const rank = el => (whoOf(+el.dataset.n) === NONE ? 1 : 0);          // assigned names win
-    els.sort((a, b) => rank(a) - rank(b) || (+a.dataset.n) - (+b.dataset.n));
-    for (const el of els) {
-      const r = el.getBoundingClientRect();
-      const hit = placed.some(p => !(r.right + 2 < p.left || r.left - 2 > p.right || r.bottom + 1 < p.top || r.top - 1 > p.bottom));
-      if (hit) el.classList.add('hidden-overlap'); else placed.push(r);
+  const hit = (a, b, m) => !(a[2] + m <= b[0] || b[2] + m <= a[0] || a[3] + m <= b[1] || b[3] + m <= a[1]);
+  const inside = (r, v) => r[0] >= v[0] && r[1] >= v[1] && r[2] <= v[2] && r[3] <= v[3];
+  function edgePoint(r, x, y) {
+    const cx = (r[0] + r[2]) / 2, cy = (r[1] + r[3]) / 2, dx = x - cx, dy = y - cy;
+    if (!dx && !dy) return [cx, cy];
+    const t = Math.min(dx ? (r[2] - r[0]) / 2 / Math.abs(dx) : 1e9, dy ? (r[3] - r[1]) / 2 / Math.abs(dy) : 1e9);
+    return [cx + dx * t, cy + dy * t];
+  }
+  const ANG = Array.from({ length: 36 }, (_, i) => { const k = Math.ceil(i / 2) * (i % 2 ? 1 : -1); return -Math.PI / 2 + k * Math.PI / 18; });
+
+  function layout() {
+    map.invalidateSize({ pan: false, debounceMoveend: true });   // make sure the map knows its real size
+    leaders.clearLayers();
+    const dotsOnly = document.body.classList.contains('mode-dots');
+    const size = map.getSize(), o = map.containerPointToLayerPoint([0, 0]);
+    const view = [o.x + 4, o.y + 4, o.x + size.x - 4, o.y + size.y - 4];
+    const far = [view[0] - 150, view[1] - 150, view[2] + 150, view[3] + 150];
+    const mr = map.getContainer().getBoundingClientRect();
+    const blocked = [];
+    const toLayer = r => [o.x + r.left - mr.left - 6, o.y + r.top - mr.top - 6, o.x + r.right - mr.left + 6, o.y + r.bottom - mr.top + 6];
+    const pr = document.getElementById('panel').getBoundingClientRect();
+    if (pr.width && pr.height) blocked.push(toLayer(pr));
+    document.querySelectorAll('.leaflet-control-zoom, .leaflet-control-scale, .leaflet-control-attribution').forEach(c => blocked.push(toLayer(c.getBoundingClientRect())));
+
+    const items = [];
+    const np = map.latLngToLayerPoint([DATA.namaa.lat, DATA.namaa.lng]);
+    blocked.push([np.x - 17, np.y - 46, np.x + 17, np.y]);
+    items.push({ el: namaaEl, ax: np.x, ay: np.y - 30, top: np.y - 50, ll: map.layerPointToLatLng([np.x, np.y - 30]), first: true });
+    DATA.banks.forEach(b => {
+      const p = map.latLngToLayerPoint([b.lat, b.lng]);
+      blocked.push([p.x - 8, p.y - 8, p.x + 8, p.y + 8]);
+      if (!dotsOnly) items.push({ el: labelEls[b.n], ax: p.x, ay: p.y, top: p.y - 12, ll: L.latLng(b.lat, b.lng) });
+    });
+    items.forEach(it => {
+      it.w = it.el.offsetWidth; it.h = it.el.offsetHeight;
+      it.onScreen = it.ax > far[0] && it.ax < far[2] && it.ay > far[1] && it.ay < far[3];
+      it.crowd = items.reduce((c, j) => c + (Math.hypot(j.ax - it.ax, j.ay - it.ay) < 140 ? 1 : 0), 0);
+    });
+    items.sort((a, b) => (b.first ? 1 : 0) - (a.first ? 1 : 0) || b.crowd - a.crowd || a.ax - b.ax);
+
+    const placed = [];
+    const free = r => inside(r, view) && !placed.some(q => hit(r, q, 3)) && !blocked.some(q => hit(r, q, 1));
+    for (const it of items) {
+      const tailRect = [it.ax - it.w / 2, it.top - it.h, it.ax + it.w / 2, it.top];
+      let rect = null, tail = false;
+      if (!it.onScreen || free(tailRect)) { rect = tailRect; tail = true; }
+      for (let r = 26; !rect && r <= 1400; r += r < 200 ? 6 : 12) {
+        for (const a of ANG) {
+          const cx = it.ax + r * Math.cos(a), cy = it.ay + r * Math.sin(a) * 0.8;
+          const c = [cx - it.w / 2, cy - it.h / 2, cx + it.w / 2, cy + it.h / 2];
+          if (free(c)) { rect = c; break; }
+        }
+      }
+      if (!rect) { rect = tailRect; tail = true; }            // never hide: fall back to sitting on the point
+      placed.push(rect);
+      it.el.style.left = Math.round(rect[0]) + 'px';
+      it.el.style.top = Math.round(rect[1]) + 'px';
+      it.el.classList.toggle('tail', tail);
+      if (!tail) {
+        const e = edgePoint(rect, it.ax, it.ay);
+        L.polyline([map.layerPointToLatLng(e), it.ll], { color: '#3D2E08', weight: 1.5, opacity: 0.9, interactive: false, className: 'leader' }).addTo(leaders);
+      }
     }
   }
-  map.on('zoomend moveend', () => requestAnimationFrame(declutter));
+  let pending = false;
+  function scheduleLayout() {
+    if (pending) return; pending = true;
+    setTimeout(() => { pending = false; try { layout(); } finally { document.body.classList.remove('zooming'); } }, 30);
+  }
+  map.on('zoomstart', () => document.body.classList.add('zooming'));
+  map.on('zoomend moveend resize viewreset', scheduleLayout);
+  window.addEventListener('resize', scheduleLayout);
+  document.fonts && document.fonts.ready.then(scheduleLayout);
 
   // ---------- render colours, people, list ----------
   function paint() {
-    DATA.banks.forEach(b => {
-      const el = labels[b.n].getElement(); if (!el) return;
-      el.querySelector('.lbl').style.setProperty('--c', person(whoOf(b.n)).color);
-    });
-    renderPeople(); renderList(); save(); requestAnimationFrame(declutter);
+    DATA.banks.forEach(b => labelEls[b.n].style.setProperty('--c', person(whoOf(b.n)).color));
+    renderPeople(); renderList(); save(); scheduleLayout();
   }
 
   function renderPeople() {
@@ -233,21 +300,21 @@
   document.addEventListener('input', e => {
     const t = e.target;
     if (t.dataset.color) { person(t.dataset.color).color = t.value; t.closest('.person').style.setProperty('--c', t.value);
-      DATA.banks.forEach(b => { if (whoOf(b.n) === t.dataset.color) labels[b.n].getElement().querySelector('.lbl').style.setProperty('--c', t.value); });
+      DATA.banks.forEach(b => { if (whoOf(b.n) === t.dataset.color) labelEls[b.n].style.setProperty('--c', t.value); });
       save(); renderList(); }
     if (t.dataset.name) { person(t.dataset.name).name = t.value; save(); renderList(); }
     if (t.id === 'search') renderList();
-    if (t.id === 'fs') { document.documentElement.style.setProperty('--fs', t.value + 'px'); requestAnimationFrame(declutter); }
+    if (t.id === 'fs') { document.documentElement.style.setProperty('--fs', t.value + 'px'); scheduleLayout(); }
   });
   document.addEventListener('click', e => {
     const t = e.target.closest('button, [data-fly]'); if (!t) return;
     if (t.dataset.fly) { const b = DATA.banks.find(x => x.n == t.dataset.fly); map.flyTo([b.lat, b.lng], 17, { duration: .8 }); dots[b.n].openPopup(); return; }
-    if (t.dataset.mode) { document.body.className = 'mode-' + t.dataset.mode; document.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x === t)); declutter(); return; }
+    if (t.dataset.mode) { document.body.className = 'mode-' + t.dataset.mode; document.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x === t)); scheduleLayout(); return; }
     if (t.dataset.del) { if (!confirm('حذف هذا المسؤول؟ جهاته ستعود إلى «لم تُوزَّع بعد».')) return;
       state.people = state.people.filter(p => p.id !== t.dataset.del);
       Object.keys(state.assign).forEach(n => { if (state.assign[n] === t.dataset.del) state.assign[n] = NONE; }); paint(); return; }
     switch (t.id) {
-      case 'collapse': document.getElementById('panel').classList.toggle('collapsed'); break;
+      case 'collapse': document.getElementById('panel').classList.toggle('collapsed'); scheduleLayout(); break;
       case 'add-person': { const id = 'p' + Date.now().toString(36);
         state.people.splice(state.people.length - 1, 0, { id, name: 'مسؤول جديد', color: '#F6B26B' }); paint(); break; }
       case 'reset': if (confirm('الرجوع إلى التوزيع والألوان الأصلية؟ ستضيع تعديلاتك في هذا المتصفح.')) { state = defaults(); paint(); } break;
