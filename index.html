@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>المصارف والمؤسسات المالية – خريطة الدعوات</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@600;700&family=Noto+Sans+Arabic:wght@400;600;700&display=swap">
+<style>
+  :root { --panel-w: 360px; --ink:#2A2416; --gold:#C9A227; --cream:#FBF4E2; --brown:#6B4E08; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; font-family:'Noto Sans Arabic', Tahoma, Arial, sans-serif; color:var(--ink); }
+  #map { position:fixed; inset:0; background:#EEE9DD; }
+  .leaflet-container { font-family:inherit; }
+
+  /* ---------- labels on the map ---------- */
+  .lbl-icon { width:0 !important; height:0 !important; background:none; border:none; }
+  .lbl { position:absolute; left:0; top:0; transform:translate(-50%, calc(-100% - 9px));
+         display:block; white-space:nowrap; padding:2px 9px; font-size:var(--fs, 13px); line-height:1.6; font-weight:700;
+         color:var(--ink); text-decoration:none; background:var(--c, #F0C24B); border:1px solid rgba(60,40,0,.65);
+         border-radius:6px; box-shadow:0 1px 4px rgba(40,25,0,.35); cursor:pointer; }
+  .lbl::after { content:""; position:absolute; left:50%; bottom:-6px; margin-left:-5px; border:5px solid transparent;
+                border-top-color:rgba(60,40,0,.7); border-bottom:0; }
+  .leaflet-container a.lbl { color:var(--ink); }
+  .leaflet-container a.lbl.namaa { color:#fff; }
+  .leaflet-container a.gmaps { color:#fff; }
+  .lbl:hover { filter:brightness(1.07); outline:2px solid #fff; }
+  .lbl.namaa { background:#1E7E38; color:#fff; border-color:#0C4A1E; }
+  .lbl.hidden-overlap { visibility:hidden; }
+  body.mode-dots .lbl:not(.namaa) { display:none; }
+  .pin-icon { background:none; border:none; }
+
+  /* ---------- side panel ---------- */
+  #panel { position:fixed; z-index:1000; top:12px; bottom:12px; left:12px; width:var(--panel-w); display:flex; flex-direction:column;
+           background:var(--cream); border:2px solid var(--gold); border-radius:14px; box-shadow:0 6px 24px rgba(40,25,0,.25); overflow:hidden; }
+  #panel.collapsed { bottom:auto; }
+  #panel.collapsed .body { display:none; }
+  .head { display:flex; align-items:center; gap:8px; padding:12px 14px; background:#FBF1D3; border-bottom:2px solid #E6D6A6; }
+  .head h1 { flex:1; margin:0; font-family:'Noto Kufi Arabic', Tahoma, sans-serif; font-size:18px; line-height:1.5; color:var(--brown); }
+  .body { overflow:auto; padding:12px 14px 16px; display:flex; flex-direction:column; gap:14px; }
+  h2 { margin:0; font-size:15px; color:var(--brown); }
+  button, select, input[type=text], input[type=search] { font:inherit; font-size:14px; }
+  button { cursor:pointer; border:1px solid #9C7A1C; background:#fff8e6; color:var(--ink); border-radius:8px; padding:5px 10px; }
+  button:hover { background:#F7E7B5; }
+  .icon-btn { padding:3px 9px; font-size:16px; line-height:1.2; }
+  .seg { display:flex; gap:0; border:1px solid #9C7A1C; border-radius:9px; overflow:hidden; }
+  .seg button { flex:1; border:0; border-radius:0; background:#fff8e6; }
+  .seg button + button { border-right:1px solid #9C7A1C; }
+  .seg button.on { background:var(--gold); color:#fff; font-weight:700; }
+  .row { display:flex; align-items:center; gap:8px; }
+  .people { display:flex; flex-direction:column; gap:6px; }
+  .person { display:flex; align-items:center; gap:6px; padding:4px 6px; border-radius:8px; background:var(--c); border:1px solid rgba(60,40,0,.45); }
+  .person input[type=text] { flex:1; min-width:0; border:0; background:transparent; font-weight:700; padding:3px 2px; color:var(--ink); }
+  .person input[type=text]:focus { outline:2px solid #fff; background:rgba(255,255,255,.35); border-radius:5px; }
+  .person input[type=color] { width:30px; height:26px; border:1px solid rgba(0,0,0,.3); border-radius:5px; padding:0; background:none; cursor:pointer; }
+  .person .count { min-width:26px; text-align:center; font-weight:700; background:rgba(255,255,255,.55); border-radius:20px; padding:0 6px; }
+  .person .del { padding:0 7px; font-size:14px; }
+  .list { display:flex; flex-direction:column; gap:4px; }
+  .item { display:grid; grid-template-columns: 26px 1fr auto auto; align-items:center; gap:6px; padding:4px 6px;
+          border-radius:7px; border-right:6px solid var(--c); background:#fff; }
+  .item .no { color:#9B2A18; font-weight:700; text-align:center; }
+  .item .nm { cursor:pointer; font-size:14px; line-height:1.35; }
+  .item .nm:hover { text-decoration:underline; }
+  .item select { max-width:118px; border:1px solid #C9B68A; border-radius:6px; padding:2px 4px; background:#fffdf6; }
+  .item a.go { text-decoration:none; font-size:16px; padding:0 4px; }
+  input[type=search] { width:100%; padding:6px 10px; border:1px solid #C9B68A; border-radius:8px; background:#fff; }
+  .tools { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .note { font-size:12.5px; color:#6A6252; line-height:1.55; margin:0; }
+  .popup h3 { margin:0 0 4px; font-size:15px; }
+  .popup p { margin:0 0 8px; font-size:13px; color:#555; }
+  .popup .row { gap:6px; }
+  .popup a.gmaps { display:inline-block; margin-top:4px; background:#1a73e8; color:#fff; padding:5px 10px; border-radius:7px; text-decoration:none; font-weight:700; }
+  .leaflet-popup-content { direction:rtl; text-align:right; font-family:inherit; }
+  @media (max-width: 700px) { :root { --panel-w: calc(100vw - 24px); } #panel { bottom:auto; max-height:60vh; } }
+</style>
+</head>
+<body class="mode-names">
+<div id="map" role="application" aria-label="خريطة تفاعلية لمواقع المصارف والمؤسسات المالية في دمشق"></div>
+
+<aside id="panel">
+  <div class="head">
+    <h1>المصارف والمؤسسات المالية</h1>
+    <button class="icon-btn" id="collapse" title="إخفاء أو إظهار اللوحة" aria-label="إخفاء أو إظهار اللوحة">▤</button>
+  </div>
+  <div class="body">
+    <div class="seg" role="group" aria-label="طريقة العرض">
+      <button data-mode="names" class="on">الأسماء</button>
+      <button data-mode="dots">النقاط فقط</button>
+    </div>
+    <div class="row"><label for="fs" style="font-size:14px">حجم الأسماء</label><input id="fs" type="range" min="10" max="20" value="13" style="flex:1"></div>
+
+    <section>
+      <div class="row" style="justify-content:space-between;margin-bottom:6px"><h2>المسؤول عن الدعوات</h2><button id="add-person">+ مسؤول</button></div>
+      <div class="people" id="people"></div>
+      <p class="note" style="margin-top:6px">غيّر الاسم بالكتابة عليه، واللون من المربع الصغير. الرقم عدد الجهات.</p>
+    </section>
+
+    <section>
+      <h2 style="margin-bottom:6px">الجهات</h2>
+      <input type="search" id="search" placeholder="ابحث عن جهة…" aria-label="ابحث عن جهة">
+      <div class="list" id="list" style="margin-top:8px"></div>
+    </section>
+
+    <section>
+      <h2 style="margin-bottom:6px">الحفظ والمشاركة</h2>
+      <div class="tools">
+        <button id="dl-html" title="ملف HTML فيه التوزيع الحالي، جاهز للرفع على GitHub">تنزيل الصفحة المحدّثة</button>
+        <button id="dl-json">حفظ التوزيع (ملف)</button>
+        <button id="ul-json">فتح ملف توزيع</button>
+        <button id="reset">الرجوع للأصل</button>
+      </div>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+      <p class="note" style="margin-top:8px">تعديلاتك تُحفظ تلقائياً في هذا المتصفح. ليراها الجميع: نزّل الصفحة المحدّثة وارفعها مكان القديمة على GitHub.</p>
+    </section>
+  </div>
+</aside>
+
+<script id="bank-data" type="application/json">{"namaa": {"name": "شركة نماء للاستثمار", "lat": 33.5223009, "lng": 36.2947713, "url": "https://maps.app.goo.gl/2FCegt8K8YiqVmSH6"}, "banks": [{"n": 1, "name": "بنك الشام", "addr": "دمشق - ساحة النجمة – نادي الشرق مقابل مؤسسة الطيران", "url": "https://maps.app.goo.gl/iUB5ytksuC9FfX8U8", "lat": 33.5156648, "lng": 36.2896582}, {"n": 2, "name": "بنك سورية الدولي الإسلامي", "addr": "دمشق – أوتوستراد المزة – فيلات شرقية – دخلة غولدن مزة", "url": "https://maps.app.goo.gl/LQwfkN8uH26yhBhcA", "lat": 33.4950952, "lng": 36.2484193}, {"n": 3, "name": "بنك الأردن – سوريا", "addr": "دمشق - السبع بحرات - أول شارع بغداد - جانب مشفى الضياء الجراح", "url": "https://maps.app.goo.gl/8spodKWhc87n6yiv6", "lat": 33.5202986, "lng": 36.2967784}, {"n": 4, "name": "بنك فرنسبنك", "addr": "دمشق – حي أبو رمانة – شارع المهدي بن بركة – بناء العتقي", "url": "https://maps.app.goo.gl/38AbfG8RvPj5AXPb9", "lat": 33.518705, "lng": 36.286447}, {"n": 5, "name": "بنك الشرق", "addr": "دمشق – حي الشعلان – شارع حافظ إبراهيم – مبنى بنك الشرق (جانب فندق بلو تاور)", "url": "https://maps.app.goo.gl/AqSooGAdzFgvEcQE7", "lat": 33.5203933, "lng": 36.2900613}, {"n": 6, "name": "البنك الوطني الإسلامي", "addr": "دمشق – المزة الشرقية – شارع الفارابي – دوار الشرقية – عقار رقم 4253", "url": "https://maps.app.goo.gl/2Uqyy9TPaPHXNePY7", "lat": 33.4949, "lng": 36.24769}, {"n": 7, "name": "المصرف الأول للتمويل الأصغر", "addr": "دمشق – المزة – الفيلات الغربية – شارع سعد بن أبي وقاص", "url": "https://maps.app.goo.gl/NhM6fkxphGD1rCGt9", "lat": 33.4965964, "lng": 36.2354204}, {"n": 8, "name": "بيمو السعودي الفرنسي للتمويل الأصغر", "addr": "سوريا – ريف دمشق – ضاحية قدسيا – الجزيرة D3 – السوق التجاري", "url": "https://maps.app.goo.gl/SCGACQUym1xXEWuy6", "lat": 33.5407625, "lng": 36.1986094}, {"n": 9, "name": "شركة سوريا والمهجر للخدمات المالية", "addr": "دمشق – منطقة المزرعة – شارع الملك العادل – تحت مبنى بنك سورية والمهجر", "url": "https://maps.app.goo.gl/VcFiiyH1TAnSBbx96", "lat": 33.5246163, "lng": 36.2950858}, {"n": 10, "name": "شركة الاتحاد التعاوني للتأمين", "addr": "دمشق – المهاجرين – شارع ناظم باشا – مواجه القصر الجمهوري القديم", "url": "https://maps.app.goo.gl/ECvo6FwQ94crHqcg9", "lat": 33.5164125, "lng": 36.2748906}, {"n": 11, "name": "الشركة المتحدة للتأمين – سورية", "addr": "دمشق – المزة – طلعة القصر (طريق القصر) – خلف جامع الطيب", "url": "https://maps.app.goo.gl/m7EFsSKGbF7LaKEt9", "lat": 33.5139125, "lng": 36.2585781}, {"n": 12, "name": "شركة المشرق العربي للتأمين", "addr": "دمشق – أبو رمانة – ساحة الروضة – شارع زهير بن أبي سلمى (طريق النهر – باتجاه الجسر الأبيض – بعد السفارة الموريتانية)", "url": "https://maps.app.goo.gl/4SkiC9ExCUehYg328", "lat": 33.5218625, "lng": 36.2840781}, {"n": 13, "name": "الشركة السورية الوطنية للتأمين", "addr": "منطقة الروضة – طريق النهر (شارع زهير بن أبي سلمى، باتجاه الجسر الأبيض – جادة وسام الدين الخطيب)", "url": "https://maps.app.goo.gl/Dz4PXEKy4L5tkWkK9", "lat": 33.5231875, "lng": 36.2847969}, {"n": 14, "name": "الشركة السورية الكويتية للتأمين", "addr": "دمشق – المزة – طلعة القصر (طريق القصر) – خلف جامع الطيب", "url": "https://maps.app.goo.gl/t9rFtEemAfQS2kQu6", "lat": 33.5139375, "lng": 36.2582656}, {"n": 15, "name": "شركة العقيلة للتأمين التكافلي", "addr": "دمشق – أبو رمانة – ساحة النجمة – شارع رشدي الشمعة – بناء الصباغ رقم 4", "url": "https://maps.app.goo.gl/m342bGDgFWs4bYn58", "lat": 33.5152375, "lng": 36.2891406}, {"n": 16, "name": "الشركة السورية الدولية للتأمين – آروب", "addr": "دمشق، حي أبو رمانة – مقابل حديقة المدفع", "url": "https://maps.app.goo.gl/PqerZmkBoq6ZAzpN8", "lat": 33.5185375, "lng": 36.2861719}, {"n": 17, "name": "الشركة السورية العربية للتأمين", "addr": "مزة فيلات شرقية – بعد مبنى الصندوق السيادي", "url": "https://maps.app.goo.gl/sG1Beb4o2VxEh8gQ9", "lat": 33.4934053, "lng": 36.2469362}, {"n": 18, "name": "مكاتب الصندوق السيادي", "addr": "مزة فيلات شرقية", "url": "https://maps.app.goo.gl/1paXQWg2VKdB9YPZ6", "lat": 33.4935404, "lng": 36.2477911}, {"n": 19, "name": "شركة التأمين العربية", "addr": "الروضة - طريق النهر - جانب المصرف التجاري", "url": "https://maps.app.goo.gl/muwwX8vmtwVgdpyu7", "lat": 33.523028, "lng": 36.28425}, {"n": 20, "name": "شركة الثقة السورية للتأمين", "addr": "شارع مرشد خاطر- على طريق المشفى السوري التخصصي", "url": "https://maps.app.goo.gl/HZJdJ78mAwiXC2CX8", "lat": 33.520463, "lng": 36.308035}, {"n": 21, "name": "شركة أدونيس للتأمين – أدير", "addr": "شارع المهدي بن بركة – مقابل البنك العربي", "url": "https://maps.app.goo.gl/UEV1oXSjtPMVNig37", "lat": 33.5178195, "lng": 36.284648}, {"n": 22, "name": "الشركة الإسلامية السورية للتأمين", "addr": "دمشق، أبو رمانة، شارع عبد الملك بن مروان – جانب مشفى بديع حمودة", "url": "https://maps.app.goo.gl/iYUKpzM5G6q3FvCQ8", "lat": 33.519746, "lng": 36.286074}, {"n": 23, "name": "شهبا بنك", "addr": "الشعلان دخلة موقف نورا – خلف حديقة المدفع", "url": "https://maps.app.goo.gl/aKaDh3rgQrPbSLVy8", "lat": 33.5180559, "lng": 36.2872021}, {"n": 24, "name": "بنك الائتمان الأهلي", "addr": "ساحة المحافظة – بناء المحافظة", "url": "https://www.google.com/maps/search/?api=1&query=33.51600%2C36.29550", "lat": 33.516, "lng": 36.2955}, {"n": 25, "name": "البنك العربي", "addr": "شارع المهدي بن بركة – مقابل ادونيس", "url": "https://maps.app.goo.gl/3V5vrYV47j41PTis9", "lat": 33.5176853, "lng": 36.285232}, {"n": 26, "name": "بنك سوريا والخليج", "addr": "شارع 29 أيار جانب المركز الثقافي الروسي", "url": "https://maps.app.goo.gl/qKaaqT4q99C4dJa88", "lat": 33.5181809, "lng": 36.295869}, {"n": 27, "name": "مصرف الابداع للتمويل الأصغر", "addr": "دمشق – الصالحية – شارع العابد", "url": "https://maps.app.goo.gl/MkqAQut6RAUJWBL99", "lat": 33.520073, "lng": 36.293568}, {"n": 28, "name": "الوطنية للتمويل الأصغر", "addr": "يعفور – البوابة الثامنة", "url": "https://maps.app.goo.gl/r82yibwgy633iFYb6", "lat": 33.4975125, "lng": 36.1230469}, {"n": 29, "name": "QNB", "addr": "ساحة العباسيين", "url": "https://maps.app.goo.gl/6mcgGmPq9GdZy3vq7", "lat": 33.5250565, "lng": 36.3187923}, {"n": 30, "name": "بنك سورية والمهجر", "addr": "الحريقة – باب بريد – بناء خزانة تقاعد المحامين", "url": "https://maps.app.goo.gl/yoyRRpEZpoDXr2KF9", "lat": 33.5097818, "lng": 36.3035015}, {"n": 31, "name": "المصرف الدولي للتجارة والتمويل", "addr": "شارع الباكستان قبل ساحة السبع بحرات", "url": "https://maps.app.goo.gl/LrmeXhtbtzu3WyVs5", "lat": 33.5209948, "lng": 36.2942523}, {"n": 32, "name": "بنك البركة", "addr": "يعفور البوابة الثامنة", "url": "https://maps.app.goo.gl/LHTfGuUvQHozKRNx8", "lat": 33.4976376, "lng": 36.1188662}], "people": [{"id": "yusuf", "name": "الأستاذ يوسف", "color": "#7DBDF0"}, {"id": "fadi", "name": "الأستاذ فادي", "color": "#C8A8EE"}, {"id": "aziz", "name": "الأستاذ عبد العزيز", "color": "#F4A7C8"}, {"id": "sameh", "name": "الأستاذ سامح", "color": "#7FD6C2"}, {"id": "none", "name": "لم تُوزَّع بعد", "color": "#F0C24B"}], "assign": {"1": "yusuf", "2": "yusuf", "3": "none", "4": "yusuf", "5": "yusuf", "6": "yusuf", "7": "none", "8": "none", "9": "none", "10": "none", "11": "none", "12": "none", "13": "none", "14": "none", "15": "none", "16": "none", "17": "none", "18": "none", "19": "none", "20": "none", "21": "none", "22": "none", "23": "yusuf", "24": "yusuf", "25": "yusuf", "26": "yusuf", "27": "none", "28": "none", "29": "none", "30": "none", "31": "none", "32": "none"}}</script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+(() => {
+  const PAGE_SOURCE = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;   // pristine copy for "download page"
+  const DATA = JSON.parse(document.getElementById('bank-data').textContent);
+  const KEY = 'bank-map-state-v1';
+  const NONE = 'none';
+
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const defaults = () => ({ people: clone(DATA.people), assign: clone(DATA.assign) });
+  let state;
+  try { state = JSON.parse(localStorage.getItem(KEY)) || defaults(); } catch { state = defaults(); }
+  if (!state.people || !state.assign) state = defaults();
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} };
+
+  const person = id => state.people.find(p => p.id === id) || state.people.find(p => p.id === NONE);
+  const whoOf = n => (state.assign[n] && state.people.some(p => p.id === state.assign[n])) ? state.assign[n] : NONE;
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  // ---------- map ----------
+  const map = L.map('map', { zoomControl: false, zoomSnap: 0.25, wheelPxPerZoomLevel: 90 });
+  L.control.zoom({ position: 'topright', zoomInTitle: 'تكبير', zoomOutTitle: 'تصغير' }).addTo(map);
+  L.control.scale({ position: 'bottomright', imperial: false }).addTo(map);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  }).addTo(map);
+
+  const panelPad = () => window.innerWidth > 700 ? [document.getElementById('panel').offsetWidth + 90, 40] : [20, 20];
+  const allLatLngs = DATA.banks.map(b => [b.lat, b.lng]).concat([[DATA.namaa.lat, DATA.namaa.lng]]);
+  map.fitBounds(allLatLngs, { paddingTopLeft: panelPad(), paddingBottomRight: [30, 30] });
+
+  const pinSvg = '<svg width="34" height="46" viewBox="0 0 34 46" aria-hidden="true"><path d="M17 45C17 45 3 27 3 16a14 14 0 1 1 28 0c0 11-14 29-14 29z" fill="#1E8E3E" stroke="#0C4A1E" stroke-width="2"/><circle cx="17" cy="16" r="5.5" fill="#fff"/></svg>';
+  L.marker([DATA.namaa.lat, DATA.namaa.lng], {
+    icon: L.divIcon({ className: 'pin-icon', html: pinSvg, iconSize: [34, 46], iconAnchor: [17, 45] }),
+    title: DATA.namaa.name, zIndexOffset: 1000
+  }).addTo(map).on('click', () => window.open(DATA.namaa.url, '_blank', 'noopener'));
+  const namaaLabel = L.marker([DATA.namaa.lat, DATA.namaa.lng], {
+    icon: L.divIcon({ className: 'lbl-icon', iconSize: [0, 0], html: `<a class="lbl namaa" style="transform:translate(-50%, calc(-100% - 50px))" href="${esc(DATA.namaa.url)}" target="_blank" rel="noopener">${esc(DATA.namaa.name)}</a>` }),
+    interactive: true, zIndexOffset: 2000, keyboard: false
+  }).addTo(map);
+
+  const dots = {}, labels = {};
+  DATA.banks.forEach(b => {
+    dots[b.n] = L.circleMarker([b.lat, b.lng], { radius: 6, color: '#FFF8E6', weight: 2, fillColor: '#6E1A10', fillOpacity: 1 })
+      .addTo(map).bindPopup(() => popupHtml(b), { maxWidth: 300 });
+    labels[b.n] = L.marker([b.lat, b.lng], {
+      icon: L.divIcon({ className: 'lbl-icon', iconSize: [0, 0], html: `<a class="lbl" data-n="${b.n}" href="${esc(b.url)}" target="_blank" rel="noopener" title="افتح في خرائط Google">${esc(b.name)}</a>` }),
+      keyboard: false
+    }).addTo(map);
+  });
+
+  function popupHtml(b) {
+    const opts = state.people.map(p => `<option value="${esc(p.id)}" ${whoOf(b.n) === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+    return `<div class="popup"><h3>${b.n}. ${esc(b.name)}</h3><p>${esc(b.addr || '')}</p>
+      <div class="row"><label>المسؤول:</label><select data-assign="${b.n}">${opts}</select></div>
+      <a class="gmaps" href="${esc(b.url)}" target="_blank" rel="noopener">افتح في خرائط Google ↗</a></div>`;
+  }
+
+  // ---------- label collision: hide labels that would cover another ----------
+  function declutter() {
+    const els = Object.entries(labels).map(([n, m]) => m.getElement() && m.getElement().querySelector('.lbl')).filter(Boolean);
+    els.forEach(el => el.classList.remove('hidden-overlap'));
+    if (document.body.classList.contains('mode-dots')) return;
+    const nm = namaaLabel.getElement().querySelector('.lbl').getBoundingClientRect();
+    const placed = [nm];
+    const rank = el => (whoOf(+el.dataset.n) === NONE ? 1 : 0);          // assigned names win
+    els.sort((a, b) => rank(a) - rank(b) || (+a.dataset.n) - (+b.dataset.n));
+    for (const el of els) {
+      const r = el.getBoundingClientRect();
+      const hit = placed.some(p => !(r.right + 2 < p.left || r.left - 2 > p.right || r.bottom + 1 < p.top || r.top - 1 > p.bottom));
+      if (hit) el.classList.add('hidden-overlap'); else placed.push(r);
+    }
+  }
+  map.on('zoomend moveend', () => requestAnimationFrame(declutter));
+
+  // ---------- render colours, people, list ----------
+  function paint() {
+    DATA.banks.forEach(b => {
+      const el = labels[b.n].getElement(); if (!el) return;
+      el.querySelector('.lbl').style.setProperty('--c', person(whoOf(b.n)).color);
+    });
+    renderPeople(); renderList(); save(); requestAnimationFrame(declutter);
+  }
+
+  function renderPeople() {
+    const box = document.getElementById('people');
+    const counts = {}; DATA.banks.forEach(b => { const w = whoOf(b.n); counts[w] = (counts[w] || 0) + 1; });
+    box.innerHTML = state.people.map(p => `
+      <div class="person" style="--c:${esc(p.color)}">
+        <input type="color" value="${esc(p.color)}" data-color="${esc(p.id)}" aria-label="لون ${esc(p.name)}">
+        <input type="text" value="${esc(p.name)}" data-name="${esc(p.id)}" aria-label="اسم المسؤول">
+        <span class="count" title="عدد الجهات">${counts[p.id] || 0}</span>
+        ${p.id === NONE ? '' : `<button class="del" data-del="${esc(p.id)}" title="حذف المسؤول" aria-label="حذف ${esc(p.name)}">✕</button>`}
+      </div>`).join('');
+  }
+
+  function renderList() {
+    const q = document.getElementById('search').value.trim();
+    const opts = id => state.people.map(p => `<option value="${esc(p.id)}" ${id === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+    document.getElementById('list').innerHTML = DATA.banks.filter(b => !q || b.name.includes(q) || String(b.n) === q).map(b => {
+      const w = whoOf(b.n);
+      return `<div class="item" style="--c:${esc(person(w).color)}">
+        <span class="no">${b.n}</span><span class="nm" data-fly="${b.n}" title="اذهب إليها على الخريطة">${esc(b.name)}</span>
+        <select data-assign="${b.n}" aria-label="المسؤول عن ${esc(b.name)}">${opts(w)}</select>
+        <a class="go" href="${esc(b.url)}" target="_blank" rel="noopener" title="افتح في خرائط Google" aria-label="افتح ${esc(b.name)} في خرائط Google">↗</a></div>`;
+    }).join('');
+  }
+
+  // ---------- events ----------
+  document.addEventListener('change', e => {
+    const t = e.target;
+    if (t.dataset.assign) { state.assign[t.dataset.assign] = t.value; paint(); map.closePopup(); }
+  });
+  document.addEventListener('input', e => {
+    const t = e.target;
+    if (t.dataset.color) { person(t.dataset.color).color = t.value; t.closest('.person').style.setProperty('--c', t.value);
+      DATA.banks.forEach(b => { if (whoOf(b.n) === t.dataset.color) labels[b.n].getElement().querySelector('.lbl').style.setProperty('--c', t.value); });
+      save(); renderList(); }
+    if (t.dataset.name) { person(t.dataset.name).name = t.value; save(); renderList(); }
+    if (t.id === 'search') renderList();
+    if (t.id === 'fs') { document.documentElement.style.setProperty('--fs', t.value + 'px'); requestAnimationFrame(declutter); }
+  });
+  document.addEventListener('click', e => {
+    const t = e.target.closest('button, [data-fly]'); if (!t) return;
+    if (t.dataset.fly) { const b = DATA.banks.find(x => x.n == t.dataset.fly); map.flyTo([b.lat, b.lng], 17, { duration: .8 }); dots[b.n].openPopup(); return; }
+    if (t.dataset.mode) { document.body.className = 'mode-' + t.dataset.mode; document.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x === t)); declutter(); return; }
+    if (t.dataset.del) { if (!confirm('حذف هذا المسؤول؟ جهاته ستعود إلى «لم تُوزَّع بعد».')) return;
+      state.people = state.people.filter(p => p.id !== t.dataset.del);
+      Object.keys(state.assign).forEach(n => { if (state.assign[n] === t.dataset.del) state.assign[n] = NONE; }); paint(); return; }
+    switch (t.id) {
+      case 'collapse': document.getElementById('panel').classList.toggle('collapsed'); break;
+      case 'add-person': { const id = 'p' + Date.now().toString(36);
+        state.people.splice(state.people.length - 1, 0, { id, name: 'مسؤول جديد', color: '#F6B26B' }); paint(); break; }
+      case 'reset': if (confirm('الرجوع إلى التوزيع والألوان الأصلية؟ ستضيع تعديلاتك في هذا المتصفح.')) { state = defaults(); paint(); } break;
+      case 'dl-json': download('توزيع-الدعوات.json', JSON.stringify(state, null, 1), 'application/json'); break;
+      case 'ul-json': document.getElementById('file').click(); break;
+      case 'dl-html': {
+        const data = Object.assign({}, DATA, { people: state.people, assign: state.assign });
+        const json = JSON.stringify(data).replace(/</g, '\\u003c');
+        const html = PAGE_SOURCE.replace(/(<script id="bank-data" type="application\/json">)[\s\S]*?(<\/script>)/, (m, a, b) => a + json + b);
+        download('index.html', html, 'text/html'); break; }
+    }
+  });
+  document.getElementById('file').addEventListener('change', async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const s = JSON.parse(await f.text()); if (!s.people || !s.assign) throw 0; state = s; paint(); }
+    catch { alert('الملف ليس ملف توزيع صالحاً.'); }
+    e.target.value = '';
+  });
+  function download(name, text, type) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' }));
+    a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+
+  paint();
+})();
+</script>
+</body>
+</html>
